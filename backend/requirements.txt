@@ -1,0 +1,4 @@
+smolagents[openai]>=1.26,<2
+fastapi
+uvicorn[standard]
+pytest

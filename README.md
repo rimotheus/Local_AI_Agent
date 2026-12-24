@@ -17,8 +17,17 @@ The download is large (tens of GB). Watch RAM and VRAM on first load.
 
 ## 3. Client (second terminal, Node 22+)
     cd client
-    npm install
+    npm install (first run)
     $env:AGENT_TOKEN = "<same token>"
     npm start
 
 The workspace defaults to backend/workspace. Keep the agent's own source and audit log outside it.
+
+
+start :
+.venv\Scripts\Activate.ps1
+
+## 4. replace your model 
+    (Get-Content app\agent.py) -replace 'model_id="qwen4"', 'model_id="qwen-agent"' | Set-Content app\agent.py
+    Select-String model_id app\agent.py     # should show qwen-agent
+    .\start.ps1
