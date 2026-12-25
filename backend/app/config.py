@@ -10,3 +10,4 @@ MAX_READ_CHARS = 8_000      # roughly 2-3K tokens per read
 MAX_DIFF_CHARS = 20_000
 APPROVAL_TIMEOUT_S = 120
 AUDIT_LOG = Path(os.getenv("AGENT_AUDIT_LOG", "./audit.jsonl")).resolve()
+MODEL = os.getenv("LLM_MODEL", "qwen-agent")

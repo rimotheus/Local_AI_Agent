@@ -224,3 +224,6 @@ __marimo__/
 
 node_modules/
 
+backend/audit.jsonl
+backend/workspace
+backend/audit.jsonl

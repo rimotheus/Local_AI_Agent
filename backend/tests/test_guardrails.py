@@ -29,3 +29,17 @@ def test_cancel_denies(tmp_path):
     session = Session(lambda e: None)
     session.cancel()
     assert session.ask("write_file", "x") is False
+
+
+def test_edit_and_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(config, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    (tmp_path / "a.py").write_bytes(b"x = 1\r\ny = 2\r\n")
+    (tmp_path / ".env").write_text("x = secret")
+    session = Session(lambda e: None)
+    monkeypatch.setattr(session, "ask", lambda *a: True)
+    tools = {t.name: t for t in build_tools(session)}
+    tools["edit_file"](path="a.py", old_text="x = 1\ny", new_text="x = 3\ny")
+    assert (tmp_path / "a.py").read_bytes() == b"x = 3\r\ny = 2\r\n"
+    found = tools["search_files"](query="x =")
+    assert "a.py:1" in found and "secret" not in found

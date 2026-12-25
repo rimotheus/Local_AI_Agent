@@ -1,9 +1,11 @@
-import asyncio, hmac
+import asyncio, hmac, time
+from collections import deque
 from contextlib import suppress
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from . import config
 from .agent import build_agent
 from .approval import Session
+from .router import choose_thinking
 
 if len(config.TOKEN) < 16:
     raise RuntimeError("Set AGENT_TOKEN to a random string of 16+ characters")
@@ -37,16 +39,29 @@ async def ws(sock: WebSocket):
         emit({"type": "avatar_state",
               "state": {"emotion": emotion, "intensity": 0.6, "speaking": False}})
 
-    async def run(text, session, agent):
+    history = deque(maxlen=4)   # recent exchanges, kept small for 16K context
+
+    async def run(text, session):
+        nonlocal agent
         try:
             async with gpu:
                 if session.cancelled.is_set():
                     return
                 emit({"type": "task_status", "status": "running"})
                 avatar("thinking")
-                answer = await asyncio.to_thread(agent.run, text)
+                start = time.monotonic()
+                thinking, request = await asyncio.to_thread(choose_thinking, text)
+                if session.cancelled.is_set():
+                    return
+                session.status("router", "completed", "thinking on" if thinking else "thinking off")
+                agent = build_agent(session, thinking)
+                past = "".join(f"User: {q}\nAssistant: {a}\n" for q, a in history)
+                prompt = f"Earlier conversation:\n{past}\nCurrent request: {request}" if past else request
+                answer = str(await asyncio.to_thread(agent.run, prompt))
             if not session.cancelled.is_set():
-                emit({"type": "assistant_final", "text": str(answer)})
+                history.append((request[:800], answer[:800]))
+                seconds = time.monotonic() - start
+                emit({"type": "assistant_final", "text": f"{answer}\n({seconds:.1f}s)"})
                 emit({"type": "task_status", "status": "completed"})
         except Exception as e:
             emit({"type": "error", "code": "agent_failed", "message": str(e)[:500]})
@@ -68,8 +83,8 @@ async def ws(sock: WebSocket):
             kind = msg.get("type")
             if kind == "user_message" and (task is None or task.done()):
                 session = Session(emit)
-                agent = build_agent(session)
-                task = asyncio.create_task(run(str(msg.get("text", ""))[:8000], session, agent))
+                agent = None
+                task = asyncio.create_task(run(str(msg.get("text", ""))[:8000], session))
             elif kind in ("approve_tool", "reject_tool") and session:
                 session.answer(msg.get("approvalId"), kind == "approve_tool")
             elif kind == "cancel_generation":
