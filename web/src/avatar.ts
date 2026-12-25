@@ -1,11 +1,12 @@
 import { Application, Ticker } from "pixi.js";
 import { Live2DModel } from "@naari3/pixi-live2d-display/cubism5";
 
-export type Mood = "neutral" | "thinking" | "curious" | "happy" | "sad";
+export type Mood = "neutral" | "thinking" | "curious" | "happy" | "sad" | "surprised" | "angry";
 
 // Model-specific mapping. Mao's expressions are unnamed, so these were picked from their parameters.
 const EXPRESSIONS: Record<Mood, string> = {
   neutral: "exp_01", thinking: "exp_03", curious: "exp_04", happy: "exp_02", sad: "exp_05",
+  surprised: "exp_07", angry: "exp_08",
 };
 
 export async function createAvatar(host: HTMLElement) {
@@ -44,6 +45,17 @@ export async function createAvatar(host: HTMLElement) {
     for (const id of lips) core.setParameterValueById(id, mouth);
   });
   let spinning = false;
+  // Idle life: her eyes follow the pointer, and drift when it has been still.
+  let lastMove = 0;
+  window.addEventListener("pointermove", (e) => {
+    lastMove = Date.now();
+    const box = app.canvas.getBoundingClientRect();
+    model.focus(e.clientX - box.left, e.clientY - box.top);
+  });
+  window.setInterval(() => {
+    if (Date.now() - lastMove > 4000)
+      model.focus(app.screen.width * Math.random(), app.screen.height * (0.1 + Math.random() * 0.4));
+  }, 3500);
   return {
     play: (name: string) => {
       if (name === "cast") return void model.motion("TapBody", undefined, 3);

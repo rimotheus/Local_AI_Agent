@@ -1,5 +1,5 @@
 from smolagents import OpenAIModel, ToolCallingAgent
-from . import config
+from . import config, persona
 from .tools import build_tools
 
 RULES = ("You are a local coding assistant working only inside the workspace. "
@@ -15,6 +15,6 @@ def build_agent(session, thinking: bool, on_step=None):
                         extra_body={"reasoning_effort": "medium" if thinking else "none"})
     # ToolCallingAgent emits JSON tool calls; it does not execute model-written code.
     return ToolCallingAgent(tools=build_tools(session), model=model,
-                            instructions=RULES, max_steps=config.MAX_STEPS,
+                            instructions=f"{RULES}\n{persona.character()}\nIn final_answer: {persona.TAG_RULE}", max_steps=config.MAX_STEPS,
                             max_tool_threads=1,
                             step_callbacks=[on_step] if on_step else None)

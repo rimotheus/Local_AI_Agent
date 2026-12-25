@@ -15,7 +15,8 @@ let timer = 0, commandPending = false;
 function mood(m: Mood) {
   clearTimeout(timer);
   avatar?.setMood(m);
-  if (m === "happy" || m === "sad") timer = window.setTimeout(() => avatar?.setMood("neutral"), 5000);
+  if (m !== "neutral" && m !== "thinking" && m !== "curious")
+    timer = window.setTimeout(() => avatar?.setMood("neutral"), 8000);
 }
 import("./avatar").then(async (a) => { avatar = await a.createAvatar($("stage")); })
   .catch((e) => { $("stage").textContent = `Avatar unavailable (chat still works): ${e.message}`; });
@@ -35,6 +36,7 @@ function setBusy(busy: boolean, label = busy ? "Working…" : "Ready") {
 }
 const closeApprovals = () => document.querySelectorAll<HTMLButtonElement>(".approval button").forEach((b) => (b.disabled = true));
 
+let bubble: HTMLElement | undefined;   // reply currently being streamed
 const ws = new WebSocket("ws://127.0.0.1:8000/ws");
 const emit = (e: ClientEvent) => ws.send(JSON.stringify(e));
 
@@ -80,8 +82,13 @@ ws.onmessage = (m) => {
     setBusy(false);
     if (e.status === "failed") mood("sad");
   } else if (e.type === "assistant_final") {
-    add(e.text);
-    mood("happy");
+    if (bubble) bubble.textContent = clean(e.text);
+    else add(e.text);
+    bubble = undefined;
+  } else if (e.type === "assistant_delta") {
+    bubble ??= add("");
+    bubble.textContent += clean(e.text);
+    bubble.scrollIntoView({ block: "end" });
   } else if (e.type === "stats") {
     $<HTMLMeterElement>("ctx").value = e.contextUsed / e.contextMax;
     $("ctxText").textContent = `${e.contextUsed} of ${e.contextMax}`;
@@ -91,9 +98,10 @@ ws.onmessage = (m) => {
     }
     if (commandPending) { commandPending = false; setBusy(false); }
   } else if (e.type === "audio") {
-    if (voice.checked && !send.disabled) void speak(e.wav, (v) => avatar?.setMouth(v));
+    if (voice.checked) speak(e.wav, e.playbackRate, (v) => avatar?.setMouth(v));
   } else if (e.type === "avatar_state") {
     if (e.state.motion) avatar?.play(e.state.motion);
+    else if (e.state.speaking) mood(e.state.emotion as Mood);
   } else if (e.type === "error") {
     add(e.message, "error");
     if (e.code !== "busy" && e.code !== "tts") { setBusy(false); mood("sad"); }
@@ -121,13 +129,27 @@ function submit() {
   input.value = "";
   const cmd = text.match(/^\/(compact|status|new)(?:\s+(.*))?$/);
   if (cmd) return command(cmd[1] as "compact" | "status" | "new", cmd[2]);
+  bubble = undefined;
   add(text, "user");
   stopSpeech();
   if (voice.checked) unlockAudio();
   setBusy(true);
   emit({ type: "user_message", text });
 }
-send.onclick = submit;
+// Autonomy, off by default: at most one remark per quiet spell, while the tab is visible.
+const chatty = $<HTMLInputElement>("chatty");
+let quietSince = Date.now(), remarked = false;
+const active = () => { quietSince = Date.now(); remarked = false; };
+document.addEventListener("keydown", active);
+document.addEventListener("pointerdown", active);
+window.setInterval(() => {
+  if (!chatty.checked || remarked || send.disabled || document.hidden) return;
+  if (ws.readyState !== WebSocket.OPEN || Date.now() - quietSince < 5 * 60_000) return;
+  remarked = true;
+  bubble = undefined;
+  emit({ type: "idle" });
+}, 15_000);
+send.onclick = () => { bubble = undefined; submit(); };
 input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
-stop.onclick = () => { emit({ type: "cancel_generation" }); closeApprovals(); };
+stop.onclick = () => { stopSpeech(); emit({ type: "cancel_generation" }); closeApprovals(); };
 document.querySelectorAll<HTMLButtonElement>("[data-cmd]").forEach((b) => (b.onclick = () => command(b.dataset.cmd as "compact" | "new")));

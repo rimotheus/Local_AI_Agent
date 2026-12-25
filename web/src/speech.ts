@@ -8,14 +8,22 @@ export function unlockAudio() {        // browsers require a click or key press 
   void context.resume();
 }
 
+let queue: Promise<void> = Promise.resolve();
+
 export function stopSpeech() {
   latest++;
+  queue = Promise.resolve();
   source?.stop();
 }
 
-export async function speak(base64: string, onMouth: (value: number | null) => void) {
-  stopSpeech();
+// Sentences arrive one at a time; play them in order.
+export function speak(base64: string, rate: number, onMouth: (value: number | null) => void) {
   const mine = latest;
+  queue = queue.then(() => (mine === latest ? play(base64, rate, mine, onMouth) : undefined))
+    .catch(() => onMouth(null));
+}
+
+async function play(base64: string, rate: number, mine: number, onMouth: (value: number | null) => void) {
   unlockAudio();
   const ctx = context!;
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -26,9 +34,12 @@ export async function speak(base64: string, onMouth: (value: number | null) => v
   analyser.fftSize = 1024;
   const samples = new Float32Array(analyser.fftSize);
   node.buffer = buffer;
+  node.playbackRate.value = rate;
   node.connect(analyser).connect(ctx.destination);
   let playing = true, mouth = 0;
-  node.onended = () => { playing = false; if (source === node) onMouth(null); };
+  const ended = new Promise<void>((done) => {
+    node.onended = () => { playing = false; onMouth(null); done(); };
+  });
   const tick = () => {
     if (!playing) return;
     analyser.getFloatTimeDomainData(samples);
@@ -39,4 +50,5 @@ export async function speak(base64: string, onMouth: (value: number | null) => v
   };
   node.start();
   tick();
+  await ended;
 }

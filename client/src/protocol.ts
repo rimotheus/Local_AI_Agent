@@ -6,7 +6,8 @@ export type ServerEvent = { version: 1 } & (
   | { type: "avatar_state"; state: { emotion: Emotion; intensity: number; speaking: boolean; motion?: string } }
   | { type: "assistant_final"; text: string }
   | { type: "stats"; contextUsed: number; contextMax: number; memoryTokens: number; gpu: { util: number; usedMb: number; totalMb: number } | null }
-  | { type: "audio"; wav: string }
+  | { type: "audio"; wav: string; playbackRate: number }
+  | { type: "assistant_delta"; text: string }
   | { type: "error"; code: string; message: string }
 );
 
@@ -16,4 +17,5 @@ export type ClientEvent =
   | { type: "approve_tool" | "reject_tool"; approvalId: string }
   | { type: "cancel_generation" }
   | { type: "voice"; on: boolean }
+  | { type: "idle" }
   | { type: "command"; name: "compact" | "status" | "new"; focus?: string };

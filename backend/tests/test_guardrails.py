@@ -64,3 +64,10 @@ def test_speech_text_is_cleaned():
     from app.tts import MAX_CHARS, speakable
     assert "rm -rf" not in speakable("Done. ```sh\nrm -rf x\n``` **ok**")
     assert len(speakable("a " * 2000)) <= MAX_CHARS
+
+
+def test_mood_tag_and_sentences():
+    from app.persona import pop_sentences, split_tag
+    assert split_tag("[happy] Hi!") == ("happy", "Hi!")
+    assert split_tag("[rm -rf] x")[0] == "neutral"
+    assert pop_sentences("One. Two! Thr") == (["One.", "Two!"], "Thr")

@@ -1,8 +1,24 @@
-import base64, io, os, re, threading, wave
+import base64, io, json, os, re, threading, urllib.request, wave
 from pathlib import Path
 
 VOICE = Path(os.getenv("PIPER_VOICE", "voices/en_US-lessac-medium.onnx"))
 MAX_CHARS = 600
+RVC_URL = os.getenv("RVC_URL", "")      # e.g. http://127.0.0.1:5050 ; empty = Piper only
+
+
+def convert(wav: bytes) -> bytes:
+    """Change the voice with a local rvc-python server. Falls back to Piper audio."""
+    if not RVC_URL:
+        return wav
+    body = json.dumps({"audio_data": base64.b64encode(wav).decode()}).encode()
+    request = urllib.request.Request(f"{RVC_URL}/convert", body,
+                                     {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return reply.read()
+    except OSError as error:
+        print(f"RVC unavailable, using the Piper voice: {error}")
+        return wav
 _lock, _voice = threading.Lock(), None
 
 
@@ -13,7 +29,7 @@ def speakable(text: str) -> str:
     return " ".join(text.split())[:MAX_CHARS]
 
 
-def synthesize(text: str) -> str:
+def synthesize(text: str, length_scale: float = 1.0) -> str:
     """Return a base64 WAV, generated on the CPU."""
     global _voice
     with _lock:
@@ -24,5 +40,6 @@ def synthesize(text: str) -> str:
             _voice = PiperVoice.load(VOICE, use_cuda=False)
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as wav:
-            _voice.synthesize_wav(text, wav)
-    return base64.b64encode(buffer.getvalue()).decode()
+            from piper_tts import SynthesisConfig
+            _voice.synthesize_wav(text, wav, syn_config=SynthesisConfig(length_scale=length_scale))
+    return base64.b64encode(convert(buffer.getvalue())).decode()

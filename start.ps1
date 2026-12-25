@@ -1,4 +1,10 @@
-param([switch]$Tests, [switch]$Cli)
+# cd "$HOME\Documents\Script\Local_AI_Agent"
+# Unblock-File .\start.ps1
+# .\start.ps1 -Rvc              # Hu Tao voice, pitch +8
+# .\start.ps1 -Rvc -Pitch 4     # try a different pitch
+# .\start.ps1                   # plain Piper, no voice server
+
+param([switch]$Tests, [switch]$Cli, [switch]$Rvc, [int]$Pitch = 8)
 
 $backend = Join-Path $PSScriptRoot "backend"
 $client  = Join-Path $PSScriptRoot "client"
@@ -47,6 +53,30 @@ if ($Tests) {
             if ($LASTEXITCODE -eq 0) { break }
         }
         if ($LASTEXITCODE -ne 0) { Write-Warning "Docker is not ready; tests will fail until it is." }
+    }
+}
+
+# --- Optional voice conversion: .\start.ps1 -Rvc [-Pitch 4] ---
+Remove-Item Env:RVC_URL -ErrorAction SilentlyContinue
+if ($Rvc) {
+    $rvcDir = Join-Path (Split-Path $PSScriptRoot) "rvc"
+    $rvcPython = Join-Path $rvcDir "venv\Scripts\python.exe"
+    try {
+        if (-not (Get-NetTCPConnection -LocalPort 5050 -State Listen -ErrorAction SilentlyContinue)) {
+            Start-Process $rvcPython -ArgumentList "start_rvc.py" -WorkingDirectory $rvcDir -WindowStyle Minimized
+        }
+        Write-Host "Waiting for the voice server..."
+        foreach ($i in 1..90) {
+            if (Get-NetTCPConnection -LocalPort 5050 -State Listen -ErrorAction SilentlyContinue) { break }
+            Start-Sleep -Seconds 1
+        }
+        Invoke-RestMethod -Method Post http://127.0.0.1:5050/models/hutao | Out-Null
+        Invoke-RestMethod -Method Post http://127.0.0.1:5050/params -ContentType "application/json" `
+            -Body (@{ params = @{ f0up_key = $Pitch } } | ConvertTo-Json) | Out-Null
+        $env:RVC_URL = "http://127.0.0.1:5050"
+        Write-Host "Voice conversion on (pitch $Pitch)."
+    } catch {
+        Write-Warning "Voice server not ready, using Piper only: $_"
     }
 }
 

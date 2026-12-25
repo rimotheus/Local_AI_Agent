@@ -1,11 +1,12 @@
 import asyncio, hmac, time
 from contextlib import suppress
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from . import config, tts
+from . import chat, config, persona
 from .agent import build_agent
 from .approval import Session
 from .context import Memory, gpu_stats
-from .router import choose_thinking
+from .router import choose_route
+from .speaker import Speaker
 
 if len(config.TOKEN) < 16:
     raise RuntimeError("Set AGENT_TOKEN to a random string of 16+ characters")
@@ -71,20 +72,63 @@ async def ws(sock: WebSocket):
         except Exception as e:
             emit({"type": "error", "code": "command_failed", "message": str(e)[:500]})
 
-    voice_on, speech = False, set()
+    voice_on, speaker = False, None
 
-    async def speak(text):
-        try:
-            words = tts.speakable(text)
-            if words:
-                audio = await asyncio.to_thread(tts.synthesize, words)
-                if voice_on:
-                    emit({"type": "audio", "wav": audio})
-        except Exception as e:      # speech failing must not fail the task
-            emit({"type": "error", "code": "tts", "message": f"Speech unavailable: {str(e)[:200]}"})
+    def hush():
+        if speaker:
+            speaker.stop()
+
+    def feel(emotion):
+        emit({"type": "avatar_state",
+              "state": {"emotion": emotion, "intensity": 0.7, "speaking": True}})
+
+    async def chat_turn(prompt, session):
+        """Stream a reply, speaking each sentence as soon as it is complete."""
+        nonlocal speaker, last_used
+        pending = ""
+
+        def on_emotion(emotion):
+            nonlocal speaker
+            feel(emotion)
+            speaker = Speaker(emit, emotion) if voice_on else None
+
+        def on_text(piece):
+            nonlocal pending
+            if session.cancelled.is_set():
+                raise asyncio.CancelledError
+            emit({"type": "assistant_delta", "text": piece})
+            done, pending = persona.pop_sentences(pending + piece)
+            for sentence in done:
+                if speaker:
+                    speaker.say(sentence)
+
+        def on_usage(total):
+            nonlocal last_used
+            last_used = total
+
+        answer = await chat.stream_reply(prompt, on_emotion, on_text, on_usage)
+        if speaker:
+            speaker.say(pending)
+            speaker.close()
+        return answer
+
+    async def agent_turn(prompt, session, thinking):
+        nonlocal agent, speaker
+        agent = build_agent(session, thinking, on_step)
+        emotion, answer = persona.split_tag(str(await asyncio.to_thread(agent.run, prompt)))
+        if session.cancelled.is_set():
+            return answer
+        feel(emotion)
+        if voice_on:
+            speaker = Speaker(emit, emotion)
+            done, rest = persona.pop_sentences(answer)
+            for sentence in [*done, rest]:
+                speaker.say(sentence)
+            speaker.close()
+        return answer
 
     async def run(text, session):
-        nonlocal agent, last_used
+        nonlocal last_used
         try:
             async with gpu:
                 if session.cancelled.is_set():
@@ -92,37 +136,50 @@ async def ws(sock: WebSocket):
                 emit({"type": "task_status", "status": "running"})
                 avatar("thinking")
                 start = time.monotonic()
-                thinking, request = await asyncio.to_thread(choose_thinking, text)
+                route, request = await asyncio.to_thread(choose_route, text)
                 if session.cancelled.is_set():
                     return
-                session.status("router", "completed", "thinking on" if thinking else "thinking off")
+                session.status("router", "completed", route)
                 if memory.tokens() > config.CONTEXT_WINDOW * config.AUTO_COMPACT_AT:
                     session.status("compact", "started", "memory is large")
                     await asyncio.to_thread(memory.compact)
                 last_used = 0
-                agent = build_agent(session, thinking, on_step)
                 past = memory.text()
                 prompt = f"Earlier conversation:\n{past}\nCurrent request: {request}" if past else request
-                answer = str(await asyncio.to_thread(agent.run, prompt))
+                if route == "chat":
+                    answer = await chat_turn(prompt, session)
+                else:
+                    answer = await agent_turn(prompt, session, route == "think")
             if not session.cancelled.is_set():
                 memory.add(request, answer)
                 seconds = time.monotonic() - start
                 emit({"type": "assistant_final", "text": f"{answer}\n({seconds:.1f}s)"})
                 emit({"type": "task_status", "status": "completed"})
-                if voice_on:
-                    job = asyncio.create_task(speak(answer))
-                    speech.add(job)
-                    job.add_done_callback(speech.discard)
+                stats()
+        except asyncio.CancelledError:
+            pass
         except Exception as e:
             emit({"type": "error", "code": "agent_failed", "message": str(e)[:500]})
             emit({"type": "task_status", "status": "failed"})
         finally:
             avatar("neutral")
 
+    async def remark():
+        """An unprompted line after a quiet spell. Chat only: no tools, not saved."""
+        try:
+            async with gpu:
+                prompt = ("The user has been quiet for a while. Say one short friendly line. "
+                          "Do not claim anything happened.\n" + memory.text()[-1500:])
+                answer = await chat_turn(prompt, Session(emit))
+            emit({"type": "assistant_final", "text": answer})
+        except Exception as e:
+            emit({"type": "error", "code": "remark", "message": str(e)[:200]})
+
     send_task = asyncio.create_task(sender())
     task = session = agent = None
 
     def stop():
+        hush()
         if session:
             session.cancel()
         if agent:
@@ -132,14 +189,24 @@ async def ws(sock: WebSocket):
             msg = await sock.receive_json()
             kind = msg.get("type")
             busy = task is not None and not task.done()
+            if busy and task.get_name() == "remark" and kind in ("user_message", "command"):
+                task.cancel()           # the user always takes priority
+                busy = False
             if kind == "voice":
                 voice_on = msg.get("on") is True
+                if not voice_on:
+                    hush()
+            elif kind == "idle":
+                if not busy:
+                    hush()
+                    task = asyncio.create_task(remark(), name="remark")
             elif kind in ("user_message", "command") and busy:
                 emit({"type": "error", "code": "busy",
                       "message": "Still working; that message was ignored. Use /cancel to stop."})
             elif kind == "command":
                 task = asyncio.create_task(command(msg.get("name"), str(msg.get("focus", ""))[:200]))
             elif kind == "user_message":
+                hush()
                 session = Session(emit)
                 agent = None
                 task = asyncio.create_task(run(str(msg.get("text", ""))[:8000], session))
