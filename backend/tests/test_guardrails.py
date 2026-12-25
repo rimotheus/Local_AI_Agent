@@ -43,3 +43,24 @@ def test_edit_and_search(tmp_path, monkeypatch):
     assert (tmp_path / "a.py").read_bytes() == b"x = 3\r\ny = 2\r\n"
     found = tools["search_files"](query="x =")
     assert "a.py:1" in found and "secret" not in found
+
+
+def test_sandbox_flags(monkeypatch):
+    from app import sandbox
+    seen = []
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    sandbox.run_pytest()
+    cmd = " ".join(seen[0])
+    for flag in ("--network none", "--read-only", "--cap-drop ALL", "--user 65534:65534",
+                 "no-new-privileges", "--memory 1g", "size=64m", "readonly"):
+        assert flag in cmd
+    assert "docker.sock" not in cmd and "--privileged" not in cmd
+
+
+def test_speech_text_is_cleaned():
+    from app.tts import MAX_CHARS, speakable
+    assert "rm -rf" not in speakable("Done. ```sh\nrm -rf x\n``` **ok**")
+    assert len(speakable("a " * 2000)) <= MAX_CHARS

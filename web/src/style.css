@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; --bg: light-dark(#f3f5fb, #181a2b); --panel: light-dark(#e4e8f6, #22253d);
+  --ink: light-dark(#20223a, #e7e9fa); --accent: light-dark(#5b3fb8, #b7a2ff);
+  --add: light-dark(#176b45, #74d6a3); --del: light-dark(#a52a48, #ff91a9); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(240px, 34%) 1fr;
+  background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+aside { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--panel); min-height: 0; }
+#stage { flex: 1; min-height: 0; overflow: hidden; }
+meter { display: block; width: 100%; }
+main { display: flex; flex-direction: column; min-height: 0; padding: 16px; gap: 12px; }
+#log { flex: 1; overflow-y: auto; }
+#log > div { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 10px; max-width: 80ch; }
+.user { font-weight: 600; color: var(--accent); }
+.note { opacity: .7; font-size: 13px; }
+.error { color: var(--del); }
+.approval { border: 2px solid var(--accent); border-radius: 6px; padding: 10px; }
+pre { max-height: 45vh; overflow: auto; font: 13px/1.4 Consolas, monospace; white-space: pre; }
+.add { color: var(--add); } .del { color: var(--del); }
+.row, #composer { display: flex; gap: 8px; }
+textarea { flex: 1; resize: vertical; font: inherit; padding: 8px; }
+button { font: inherit; padding: 6px 14px; cursor: pointer; }
+button:disabled { cursor: default; }
+@media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: 35vh 65vh; height: auto; } }

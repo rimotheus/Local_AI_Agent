@@ -1,7 +1,4 @@
-# .\start.ps1           # chat and file editing; Docker not touched
-# .\start.ps1 -Tests    # also starts Docker Desktop, then backend and client
-
-param([switch]$Tests)
+param([switch]$Tests, [switch]$Cli)
 
 $backend = Join-Path $PSScriptRoot "backend"
 $client  = Join-Path $PSScriptRoot "client"
@@ -73,8 +70,24 @@ try {
     if (-not $ready) {
         throw "Backend did not start. Run it by hand in the backend folder to see the error."
     }
-    Push-Location $client
-    try { npm.cmd start } finally { Pop-Location }
+    if ($Cli) {
+        Push-Location $client
+        try { npm.cmd start } finally { Pop-Location }
+    } else {
+        $web = Join-Path $PSScriptRoot "web"
+        Push-Location $web
+        try {
+            if (-not (Test-Path "node_modules")) { npm.cmd install; if ($LASTEXITCODE -ne 0) { throw "npm install failed." } }
+            if (-not (Test-Path "public\models\Mao\Mao.model3.json")) { npm.cmd run assets }
+        } finally { Pop-Location }
+        $vite = Start-Process npm.cmd -ArgumentList "run dev" -WorkingDirectory $web -NoNewWindow -PassThru
+        foreach ($i in 1..60) {
+            if (Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Start-Process "http://127.0.0.1:5173/#token=$($env:AGENT_TOKEN)"
+        Wait-Process -Id $vite.Id
+    }
 }
 finally {
     if (-not $server.HasExited) { Stop-Process -Id $server.Id }

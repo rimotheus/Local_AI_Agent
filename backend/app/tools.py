@@ -145,7 +145,21 @@ def build_tools(session):
         session.status("run_tests", "completed", result.splitlines()[0])
         return result
 
-    tools = [list_directory, read_file, write_file, edit_file, search_files]
+    @tool
+    def gesture(name: str) -> str:
+        """Make the on-screen avatar move. Use only when the user asks for it.
+
+        Args:
+            name: Either "spin" or "cast".
+        """
+        guard()
+        if name not in ("spin", "cast"):
+            raise PolicyError("gesture must be spin or cast")
+        session.emit({"type": "avatar_state", "state": {
+            "emotion": "happy", "intensity": 1, "speaking": False, "motion": name}})
+        return f"The avatar did: {name}"
+
+    tools = [list_directory, read_file, write_file, edit_file, search_files, gesture]
     if shutil.which("docker"):
         tools.append(run_tests)
     return tools

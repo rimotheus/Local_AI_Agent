@@ -1,10 +1,10 @@
 import asyncio, hmac, time
-from collections import deque
 from contextlib import suppress
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from . import config
+from . import config, tts
 from .agent import build_agent
 from .approval import Session
+from .context import Memory, gpu_stats
 from .router import choose_thinking
 
 if len(config.TOKEN) < 16:
@@ -39,10 +39,52 @@ async def ws(sock: WebSocket):
         emit({"type": "avatar_state",
               "state": {"emotion": emotion, "intensity": 0.6, "speaking": False}})
 
-    history = deque(maxlen=4)   # recent exchanges, kept small for 16K context
+    memory = Memory()
+    last_used = 0               # largest context seen in the last request
+
+    def stats():
+        emit({"type": "stats", "contextUsed": last_used, "contextMax": config.CONTEXT_WINDOW,
+              "memoryTokens": memory.tokens(), "gpu": gpu_stats()})
+
+    def on_step(step, **_):
+        nonlocal last_used
+        usage = getattr(step, "token_usage", None)
+        if usage:
+            last_used = max(last_used, usage.input_tokens + usage.output_tokens)
+            stats()
+
+    async def command(name, focus):
+        nonlocal last_used
+        try:
+            if name == "compact":
+                async with gpu:
+                    before = memory.tokens()
+                    await asyncio.to_thread(memory.compact, focus)
+                session_note = f"memory about {before} -> {memory.tokens()} tokens"
+                emit({"type": "tool_status", "tool": "compact", "status": "completed",
+                      "summary": session_note})
+                last_used = 0
+            elif name == "new":
+                memory.clear()
+                last_used = 0
+            await asyncio.to_thread(stats)
+        except Exception as e:
+            emit({"type": "error", "code": "command_failed", "message": str(e)[:500]})
+
+    voice_on, speech = False, set()
+
+    async def speak(text):
+        try:
+            words = tts.speakable(text)
+            if words:
+                audio = await asyncio.to_thread(tts.synthesize, words)
+                if voice_on:
+                    emit({"type": "audio", "wav": audio})
+        except Exception as e:      # speech failing must not fail the task
+            emit({"type": "error", "code": "tts", "message": f"Speech unavailable: {str(e)[:200]}"})
 
     async def run(text, session):
-        nonlocal agent
+        nonlocal agent, last_used
         try:
             async with gpu:
                 if session.cancelled.is_set():
@@ -54,15 +96,23 @@ async def ws(sock: WebSocket):
                 if session.cancelled.is_set():
                     return
                 session.status("router", "completed", "thinking on" if thinking else "thinking off")
-                agent = build_agent(session, thinking)
-                past = "".join(f"User: {q}\nAssistant: {a}\n" for q, a in history)
+                if memory.tokens() > config.CONTEXT_WINDOW * config.AUTO_COMPACT_AT:
+                    session.status("compact", "started", "memory is large")
+                    await asyncio.to_thread(memory.compact)
+                last_used = 0
+                agent = build_agent(session, thinking, on_step)
+                past = memory.text()
                 prompt = f"Earlier conversation:\n{past}\nCurrent request: {request}" if past else request
                 answer = str(await asyncio.to_thread(agent.run, prompt))
             if not session.cancelled.is_set():
-                history.append((request[:800], answer[:800]))
+                memory.add(request, answer)
                 seconds = time.monotonic() - start
                 emit({"type": "assistant_final", "text": f"{answer}\n({seconds:.1f}s)"})
                 emit({"type": "task_status", "status": "completed"})
+                if voice_on:
+                    job = asyncio.create_task(speak(answer))
+                    speech.add(job)
+                    job.add_done_callback(speech.discard)
         except Exception as e:
             emit({"type": "error", "code": "agent_failed", "message": str(e)[:500]})
             emit({"type": "task_status", "status": "failed"})
@@ -81,7 +131,15 @@ async def ws(sock: WebSocket):
         while True:
             msg = await sock.receive_json()
             kind = msg.get("type")
-            if kind == "user_message" and (task is None or task.done()):
+            busy = task is not None and not task.done()
+            if kind == "voice":
+                voice_on = msg.get("on") is True
+            elif kind in ("user_message", "command") and busy:
+                emit({"type": "error", "code": "busy",
+                      "message": "Still working; that message was ignored. Use /cancel to stop."})
+            elif kind == "command":
+                task = asyncio.create_task(command(msg.get("name"), str(msg.get("focus", ""))[:200]))
+            elif kind == "user_message":
                 session = Session(emit)
                 agent = None
                 task = asyncio.create_task(run(str(msg.get("text", ""))[:8000], session))

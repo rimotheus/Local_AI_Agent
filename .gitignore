@@ -227,3 +227,15 @@ node_modules/
 backend/audit.jsonl
 backend/workspace
 backend/audit.jsonl
+
+web/public/models/
+web/public/live2dcubismcore.min.js
+web/dist/
+package-lock.json
+backend/audit.jsonl
+
+.npm/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+backend/audit.jsonl

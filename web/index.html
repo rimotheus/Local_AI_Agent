@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local agent</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <script src="/live2dcubismcore.min.js"></script>
+</head>
+<body>
+  <aside>
+    <div id="stage"><p>Loading avatar…</p></div>
+    <p id="state" role="status">Connecting…</p>
+    <label>Context <span id="ctxText"></span><meter id="ctx" min="0" max="1" high="0.75" value="0"></meter></label>
+    <label>Video memory <span id="vramText"></span><meter id="vram" min="0" max="1" high="0.92" value="0"></meter></label>
+    <label><input type="checkbox" id="voice"> Speak answers</label>
+    <div class="row"><button data-cmd="compact">Compact</button><button data-cmd="new">New chat</button></div>
+  </aside>
+  <main>
+    <div id="log" aria-live="polite"></div>
+    <div id="composer">
+      <textarea id="input" rows="2" placeholder="Ask about your workspace. Start with /think or /fast to override."></textarea>
+      <button id="send">Send</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
