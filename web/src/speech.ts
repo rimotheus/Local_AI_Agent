@@ -17,13 +17,15 @@ export function stopSpeech() {
 }
 
 // Sentences arrive one at a time; play them in order.
-export function speak(base64: string, rate: number, onMouth: (value: number | null) => void) {
+export function speak(base64: string, rate: number, onMouth: (value: number | null) => void,
+                      onStart: () => void = () => {}) {
   const mine = latest;
-  queue = queue.then(() => (mine === latest ? play(base64, rate, mine, onMouth) : undefined))
+  queue = queue.then(() => (mine === latest ? play(base64, rate, mine, onMouth, onStart) : undefined))
     .catch(() => onMouth(null));
 }
 
-async function play(base64: string, rate: number, mine: number, onMouth: (value: number | null) => void) {
+async function play(base64: string, rate: number, mine: number, onMouth: (value: number | null) => void,
+                    onStart: () => void) {
   unlockAudio();
   const ctx = context!;
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -49,6 +51,7 @@ async function play(base64: string, rate: number, mine: number, onMouth: (value:
     requestAnimationFrame(tick);
   };
   node.start();
+  onStart();
   tick();
   await ended;
 }

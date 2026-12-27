@@ -1,3 +1,4 @@
+import unicodedata
 import base64, io, json, os, re, threading, urllib.request, wave
 from pathlib import Path
 
@@ -26,6 +27,11 @@ def speakable(text: str) -> str:
     """Drop code and markup, and keep speech short."""
     text = re.sub(r"```.*?(```|$)", " (code shown on screen) ", text, flags=re.S)
     text = re.sub(r"[`*_#>|]", " ", text)
+    # Drop emojis and invisible joiners; turn "..." into a short pause.
+    text = "".join(c for c in text
+                   if unicodedata.category(c) not in ("So", "Cs", "Co", "Cf")
+                   and not ("\ufe00" <= c <= "\ufe0f" or "\U0001f3fb" <= c <= "\U0001f3ff"))
+    text = re.sub(r"\.{2,}|\u2026", ",", text)
     return " ".join(text.split())[:MAX_CHARS]
 
 

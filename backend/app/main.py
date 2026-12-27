@@ -78,54 +78,63 @@ async def ws(sock: WebSocket):
         if speaker:
             speaker.stop()
 
-    def feel(emotion):
-        emit({"type": "avatar_state",
-              "state": {"emotion": emotion, "intensity": 0.7, "speaking": True}})
+    def make_teller():
+        """Show and speak one reply sentence by sentence, following mood tags."""
+        nonlocal speaker
+        speaker = Speaker(emit) if voice_on else None
+        mood, shown = ("neutral", 2), []
+
+        def tell(sentence):
+            nonlocal mood
+            text, mood = persona.parse_mood(sentence, mood)
+            shown.append(text)
+            emit({"type": "assistant_delta", "text": text})
+            if speaker:
+                speaker.say(text, mood)      # the face changes when this plays
+            else:
+                emit({"type": "avatar_state", "state": {
+                    "emotion": mood[0], "intensity": mood[1], "speaking": True}})
+
+        def finish():
+            if speaker:
+                speaker.close()
+            return "".join(shown).strip()
+        return tell, finish
 
     async def chat_turn(prompt, session):
-        """Stream a reply, speaking each sentence as soon as it is complete."""
-        nonlocal speaker, last_used
+        nonlocal last_used
         pending = ""
-
-        def on_emotion(emotion):
-            nonlocal speaker
-            feel(emotion)
-            speaker = Speaker(emit, emotion) if voice_on else None
+        tell, finish = make_teller()
 
         def on_text(piece):
             nonlocal pending
             if session.cancelled.is_set():
                 raise asyncio.CancelledError
-            emit({"type": "assistant_delta", "text": piece})
             done, pending = persona.pop_sentences(pending + piece)
             for sentence in done:
-                if speaker:
-                    speaker.say(sentence)
+                tell(sentence)
 
         def on_usage(total):
             nonlocal last_used
             last_used = total
 
-        answer = await chat.stream_reply(prompt, on_emotion, on_text, on_usage)
-        if speaker:
-            speaker.say(pending)
-            speaker.close()
-        return answer
+        await chat.stream_reply(prompt, on_text, on_usage)
+        if pending:
+            tell(pending)
+        return finish()
 
-    async def agent_turn(prompt, session, thinking):
-        nonlocal agent, speaker
-        agent = build_agent(session, thinking, on_step)
-        emotion, answer = persona.split_tag(str(await asyncio.to_thread(agent.run, prompt)))
+    async def agent_turn(prompt, session, route):
+        nonlocal agent
+        pack = route if route in ("pc", "japanese", "research") else "code"
+        agent = build_agent(session, route in ("think", "pc"), on_step, pack)
+        answer = str(await asyncio.to_thread(agent.run, prompt))
         if session.cancelled.is_set():
             return answer
-        feel(emotion)
-        if voice_on:
-            speaker = Speaker(emit, emotion)
-            done, rest = persona.pop_sentences(answer)
-            for sentence in [*done, rest]:
-                speaker.say(sentence)
-            speaker.close()
-        return answer
+        tell, finish = make_teller()
+        done, rest = persona.pop_sentences(answer)
+        for sentence in [*done, rest]:
+            tell(sentence)
+        return finish()
 
     async def run(text, session):
         nonlocal last_used
@@ -149,7 +158,7 @@ async def ws(sock: WebSocket):
                 if route == "chat":
                     answer = await chat_turn(prompt, session)
                 else:
-                    answer = await agent_turn(prompt, session, route == "think")
+                    answer = await agent_turn(prompt, session, route)
             if not session.cancelled.is_set():
                 memory.add(request, answer)
                 seconds = time.monotonic() - start

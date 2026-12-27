@@ -3,3 +3,5 @@ piper-tts>=1.9,<2
 fastapi
 uvicorn[standard]
 pytest
+psutil
+pypdf

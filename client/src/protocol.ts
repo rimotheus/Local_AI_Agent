@@ -1,4 +1,4 @@
-export type Emotion = "neutral" | "happy" | "sad" | "angry" | "surprised" | "curious" | "thinking";
+export type Emotion = "neutral" | "happy" | "sad" | "angry" | "surprised" | "curious" | "thinking" | "shy";
 
 export type ServerEvent = { version: 1 } & (
   | { type: "tool_status"; tool: string; status: "started" | "waiting_approval" | "completed" | "failed"; summary?: string | null; approvalId?: string }
@@ -6,7 +6,7 @@ export type ServerEvent = { version: 1 } & (
   | { type: "avatar_state"; state: { emotion: Emotion; intensity: number; speaking: boolean; motion?: string } }
   | { type: "assistant_final"; text: string }
   | { type: "stats"; contextUsed: number; contextMax: number; memoryTokens: number; gpu: { util: number; usedMb: number; totalMb: number } | null }
-  | { type: "audio"; wav: string; playbackRate: number }
+  | { type: "audio"; wav: string; playbackRate: number; emotion: Emotion; intensity: number }
   | { type: "assistant_delta"; text: string }
   | { type: "error"; code: string; message: string }
 );

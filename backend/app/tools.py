@@ -150,11 +150,11 @@ def build_tools(session):
         """Make the on-screen avatar move. Use only when the user asks for it.
 
         Args:
-            name: Either "spin" or "cast".
+            name: spin, cast, sway, bounce or dance. Call once per request; never repeat earlier ones.
         """
         guard()
-        if name not in ("spin", "cast"):
-            raise PolicyError("gesture must be spin or cast")
+        if name not in ("spin", "cast", "sway", "bounce", "dance"):
+            raise PolicyError("unknown gesture")
         session.emit({"type": "avatar_state", "state": {
             "emotion": "happy", "intensity": 1, "speaking": False, "motion": name}})
         return f"The avatar did: {name}"

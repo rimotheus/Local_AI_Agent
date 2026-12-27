@@ -10,7 +10,7 @@ const fromUrl = new URLSearchParams(location.hash.slice(1)).get("token");
 if (fromUrl) { sessionStorage.setItem("token", fromUrl); history.replaceState(null, "", location.pathname); }
 const token = sessionStorage.getItem("token");
 
-let avatar: { setMood(m: Mood): void; play(name: string): void; setMouth(v: number | null): void } | undefined;
+let avatar: { setMood(m: Mood): void; play(name: string): void; still(): void; react(m: Mood, level: number): void; setMouth(v: number | null): void } | undefined;
 let timer = 0, commandPending = false;
 function mood(m: Mood) {
   clearTimeout(timer);
@@ -81,6 +81,7 @@ ws.onmessage = (m) => {
     closeApprovals();
     setBusy(false);
     if (e.status === "failed") mood("sad");
+    else timer = window.setTimeout(() => avatar?.setMood("neutral"), 12000);
   } else if (e.type === "assistant_final") {
     if (bubble) bubble.textContent = clean(e.text);
     else add(e.text);
@@ -98,10 +99,11 @@ ws.onmessage = (m) => {
     }
     if (commandPending) { commandPending = false; setBusy(false); }
   } else if (e.type === "audio") {
-    if (voice.checked) speak(e.wav, e.playbackRate, (v) => avatar?.setMouth(v));
+    if (voice.checked) speak(e.wav, e.playbackRate, (v) => avatar?.setMouth(v),
+      () => { clearTimeout(timer); avatar?.react(e.emotion as Mood, e.intensity); });
   } else if (e.type === "avatar_state") {
     if (e.state.motion) avatar?.play(e.state.motion);
-    else if (e.state.speaking) mood(e.state.emotion as Mood);
+    else if (e.state.speaking) avatar?.react(e.state.emotion as Mood, e.state.intensity);
   } else if (e.type === "error") {
     add(e.message, "error");
     if (e.code !== "busy" && e.code !== "tts") { setBusy(false); mood("sad"); }
@@ -125,6 +127,18 @@ function command(name: "compact" | "status" | "new", focus?: string) {
 }
 function submit() {
   const text = input.value.trim();
+  if (/^(\/still|stop|stop (moving|dancing|it))[.!]?$/i.test(text)) {   // no model needed
+    input.value = "";
+    avatar?.still();
+    stopSpeech();
+    return;
+  }
+  if (/^(\/still|stop|stop (moving|dancing|it))[.!]?$/i.test(text)) {   // no model needed
+    input.value = "";
+    avatar?.still();
+    stopSpeech();
+    return;
+  }
   if (!text || send.disabled) return;
   input.value = "";
   const cmd = text.match(/^\/(compact|status|new)(?:\s+(.*))?$/);
@@ -151,5 +165,5 @@ window.setInterval(() => {
 }, 15_000);
 send.onclick = () => { bubble = undefined; submit(); };
 input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
-stop.onclick = () => { stopSpeech(); emit({ type: "cancel_generation" }); closeApprovals(); };
+stop.onclick = () => { avatar?.still(); stopSpeech(); emit({ type: "cancel_generation" }); closeApprovals(); };
 document.querySelectorAll<HTMLButtonElement>("[data-cmd]").forEach((b) => (b.onclick = () => command(b.dataset.cmd as "compact" | "new")));
