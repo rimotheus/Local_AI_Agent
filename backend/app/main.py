@@ -1,7 +1,7 @@
 import asyncio, hmac, time
 from contextlib import suppress
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from . import chat, config, persona
+from . import chat, compact_rag, config, persona
 from .agent import build_agent
 from .approval import Session
 from .context import Memory, gpu_stats
@@ -155,7 +155,14 @@ async def ws(sock: WebSocket):
                 last_used = 0
                 past = memory.text()
                 prompt = f"Earlier conversation:\n{past}\nCurrent request: {request}" if past else request
-                if route == "chat":
+                if route == "research" and "http" not in request:
+                    tell, finish = make_teller()
+                    reply = await asyncio.to_thread(compact_rag.answer, request)
+                    done, rest = persona.pop_sentences(reply)
+                    for sentence in [*done, rest]:
+                        tell(sentence)
+                    answer = finish()
+                elif route == "chat":
                     answer = await chat_turn(prompt, session)
                 else:
                     answer = await agent_turn(prompt, session, route)

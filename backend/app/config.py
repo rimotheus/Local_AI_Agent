@@ -11,5 +11,5 @@ MAX_DIFF_CHARS = 20_000
 APPROVAL_TIMEOUT_S = 120
 AUDIT_LOG = Path(os.getenv("AGENT_AUDIT_LOG", "./audit.jsonl")).resolve()
 CONTEXT_WINDOW = 16384     # must match num_ctx in your Modelfile
-AUTO_COMPACT_AT = 0.6      # share of the window used by memory alone
+AUTO_COMPACT_AT = 0.35      # share of the window used by memory alone
 MODEL = os.getenv("LLM_MODEL", "qwen-agent")

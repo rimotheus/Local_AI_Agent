@@ -7,6 +7,8 @@ from .policy import PolicyError, resolve
 
 DB = Path("knowledge.db")            # outside the workspace
 TYPES = {".md", ".txt", ".pdf"}
+STOP = set("the and for how what which does can with from that this are is was you your my "
+           "into about when where who why documents document saved".split())
 
 
 def _files():
@@ -40,12 +42,12 @@ def _sections(path):
 def _sync(db):
     """Rebuild the index when any file changed."""
     files = list(_files())
-    stamp = repr([(str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files])
+    stamp = "v2" + repr([(str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files])
     db.execute("CREATE TABLE IF NOT EXISTS meta(stamp TEXT)")
     if db.execute("SELECT stamp FROM meta").fetchone() == (stamp,):
         return
     db.executescript("DROP TABLE IF EXISTS chunks; DROP TABLE IF EXISTS edges; DELETE FROM meta;"
-                     "CREATE VIRTUAL TABLE chunks USING fts5(source, heading, body);"
+                     "CREATE VIRTUAL TABLE chunks USING fts5(source, heading, body, tokenize='porter unicode61');"
                      "CREATE TABLE edges(term TEXT, chunk INTEGER); CREATE INDEX e ON edges(term);")
     for f in files:
         try:
@@ -63,16 +65,24 @@ def _sync(db):
 
 
 def search(query: str) -> str:
-    words = [w for w in re.findall(r"\w+", query) if len(w) > 2][:12]
+    found = hits(query)
+    if not found:
+        return "No matches in the knowledge folder. Say you did not find it."
+    return "\n\n".join(found)
+
+
+def hits(query: str) -> list[str]:
+    """One string per matching section, best first."""
+    words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 2 and w not in STOP][:12]
     with closing(sqlite3.connect(DB)) as db:
         _sync(db)
         if not words:
-            return "No matches."
-        match = " OR ".join(f'"{w}"' for w in words)
+            return []
+        match = " OR ".join(f'"{w}"*' for w in words)    # "join" also finds "joinpath"
         ids = [r[0] for r in db.execute(
-            "SELECT rowid FROM chunks WHERE chunks MATCH ? ORDER BY rank LIMIT 4", (match,))]
+            "SELECT rowid FROM chunks WHERE chunks MATCH ? ORDER BY rank LIMIT 5", (match,))]
         if not ids:
-            return "No matches in the knowledge folder. Say you did not find it."
+            return []
         marks = ",".join("?" * len(ids))
         # Graph step: add sections linked to the hits by several uncommon terms.
         linked = db.execute(f"""
@@ -84,5 +94,5 @@ def search(query: str) -> str:
         out = []
         for i in ids:
             source, heading, body = db.execute("SELECT * FROM chunks WHERE rowid=?", (i,)).fetchone()
-            out.append(f"[{source} > {heading}]\n{body.strip()[:900]}")
-    return "\n\n".join(out)
+            out.append(f"[{source} > {heading}]\n{body.strip()}")
+    return out
