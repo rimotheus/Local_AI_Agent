@@ -2,7 +2,7 @@
 import re, sqlite3
 from contextlib import closing
 from pathlib import Path
-from . import config
+from . import config, semantic
 from .policy import PolicyError, resolve
 
 DB = Path("knowledge.db")            # outside the workspace
@@ -72,7 +72,18 @@ def search(query: str) -> str:
 
 
 def hits(query: str) -> list[str]:
-    """One string per matching section, best first."""
+    """Merge keyword and meaning results; sections found by both rank first."""
+    keyword = keyword_hits(query)        # also refreshes the index
+    with closing(sqlite3.connect(DB)) as db:
+        sections = [f"[{s} > {h}]\n{b.strip()}" for s, h, b in db.execute("SELECT * FROM chunks")]
+    scores = {}
+    for ranked in (keyword, semantic.search(query, sections)):
+        for rank, text in enumerate(ranked):
+            scores[text] = scores.get(text, 0) + 1 / (60 + rank)
+    return sorted(scores, key=scores.get, reverse=True)[:6]
+
+
+def keyword_hits(query: str) -> list[str]:
     words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 2 and w not in STOP][:12]
     with closing(sqlite3.connect(DB)) as db:
         _sync(db)

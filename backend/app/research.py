@@ -41,6 +41,7 @@ def knowledge_tools(session):
         """
         session.status("knowledge_search", "started", query)
         out = knowledge.search(query)
+        session.audit("knowledge_search", query[:80], "ok")
         session.status("knowledge_search", "completed", query)
         return out
     return [knowledge_search]

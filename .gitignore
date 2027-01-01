@@ -241,3 +241,5 @@ npm-debug.log*
 backend/audit.jsonl
 backend/knowledge_qa.db
 backend/knowledge.db
+backend/embeddings.db
+Modelfile.embed

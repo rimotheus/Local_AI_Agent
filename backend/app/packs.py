@@ -19,6 +19,7 @@ def git_tools(session):
         if not (config.WORKSPACE / ".git").is_dir():
             return "The workspace is not a git repository."
         session.status("git_changes", "started")
+        session.audit("git_changes", ".", "read")
         git = ["git", "-c", "core.fsmonitor=false"]
         hide = ["--", ".", ":(exclude,glob)**/.env*"]
         out = _run(git + ["status", "--short"] + hide, config.WORKSPACE) + "\n" + _run(
@@ -34,6 +35,7 @@ def pc_tools(session):
     def system_health() -> str:
         """Memory, CPU, disk and GPU usage, and the processes using most memory."""
         session.status("system_health", "started")
+        session.audit("system_health", "pc", "read")
         mem, disk = psutil.virtual_memory(), shutil.disk_usage(config.WORKSPACE.anchor)
         procs = sorted((p.info for p in psutil.process_iter(["name", "memory_info"])
                         if p.info["memory_info"]),
@@ -48,6 +50,7 @@ def pc_tools(session):
     @tool
     def listening_ports() -> str:
         """List local TCP ports that are listening, with process names."""
+        session.audit("listening_ports", "pc", "read")
         try:
             rows = set()
             for c in psutil.net_connections("tcp"):
@@ -64,6 +67,7 @@ def pc_tools(session):
         if not shutil.which("powershell"):
             return "Only available on Windows."
         session.status("recent_errors", "started")
+        session.audit("recent_errors", "pc", "read")
         out = _run(["powershell", "-NoProfile", "-Command",
                     "Get-WinEvent -FilterHashtable @{LogName='System','Application';Level=1,2} "
                     "-MaxEvents 12 | ForEach-Object { '{0:s} {1} {2}: {3}' -f $_.TimeCreated,"
@@ -84,6 +88,7 @@ def japanese_tools(session):
         if len(character) != 1 or not "\u3400" <= character <= "\u9fff":
             return "Give exactly one kanji."
         session.status("kanji_lookup", "started", character)
+        session.audit("kanji_lookup", character, "request")
         url = "https://kanjiapi.dev/v1/kanji/" + urllib.parse.quote(character)  # fixed host
         try:
             with urllib.request.urlopen(url, timeout=10) as reply:

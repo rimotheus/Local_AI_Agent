@@ -5,3 +5,5 @@ uvicorn[standard]
 pytest
 psutil
 pypdf
+faiss-cpu
+numpy

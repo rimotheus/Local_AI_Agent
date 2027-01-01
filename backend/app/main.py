@@ -1,7 +1,7 @@
-import asyncio, hmac, time
-from contextlib import suppress
+import asyncio, hmac, threading, time
+from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from . import chat, compact_rag, config, persona
+from . import chat, compact_rag, config, doctor, persona
 from .agent import build_agent
 from .approval import Session
 from .context import Memory, gpu_stats
@@ -11,7 +11,15 @@ from .speaker import Speaker
 if len(config.TOKEN) < 16:
     raise RuntimeError("Set AGENT_TOKEN to a random string of 16+ characters")
 config.WORKSPACE.mkdir(parents=True, exist_ok=True)
-app = FastAPI()
+
+
+@asynccontextmanager
+async def lifespan(_):
+    threading.Thread(target=doctor.report, daemon=True).start()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 gpu = asyncio.Lock()     # one generation at a time
 
 
@@ -158,6 +166,7 @@ async def ws(sock: WebSocket):
                 if route == "research" and "http" not in request:
                     tell, finish = make_teller()
                     reply = await asyncio.to_thread(compact_rag.answer, request)
+                    session.audit("document_answer", request[:80], "ok")
                     done, rest = persona.pop_sentences(reply)
                     for sentence in [*done, rest]:
                         tell(sentence)
