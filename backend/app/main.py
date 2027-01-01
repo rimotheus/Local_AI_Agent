@@ -133,8 +133,8 @@ async def ws(sock: WebSocket):
 
     async def agent_turn(prompt, session, route):
         nonlocal agent
-        pack = route if route in ("pc", "japanese", "research") else "code"
-        agent = build_agent(session, route in ("think", "pc"), on_step, pack)
+        pack = route if route in ("pc", "japanese", "research", "music") else "code"
+        agent = build_agent(session, route in ("think", "pc", "music"), on_step, pack)
         answer = str(await asyncio.to_thread(agent.run, prompt))
         if session.cancelled.is_set():
             return answer

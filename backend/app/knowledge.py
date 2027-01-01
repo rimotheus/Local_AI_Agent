@@ -1,5 +1,6 @@
 """Local retrieval: full-text search plus links between sections that share terms."""
 import re, sqlite3
+from functools import lru_cache
 from contextlib import closing
 from pathlib import Path
 from . import config, semantic
@@ -18,15 +19,25 @@ def _files():
             safe = resolve(config.WORKSPACE, str(path.relative_to(config.WORKSPACE)))
         except PolicyError:
             continue
-        if safe.is_file() and safe.suffix.lower() in TYPES and safe.stat().st_size < 20_000_000:
+        if safe.is_file() and safe.suffix.lower() in TYPES and safe.stat().st_size < 60_000_000:
             yield safe
 
 
 def _sections(path):
+    stat = path.stat()           # parse each file once until it changes
+    return _parse(path, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=64)
+def _parse(path, mtime, size):
+    return tuple(_split(path))
+
+
+def _split(path):
     if path.suffix.lower() == ".pdf":
         from pypdf import PdfReader
         pages = PdfReader(path).pages
-        parts = [(f"page {i + 1}", pages[i].extract_text() or "") for i in range(min(len(pages), 300))]
+        parts = [(f"page {i + 1}", pages[i].extract_text() or "") for i in range(min(len(pages), 600))]
     else:
         text = path.read_text(encoding="utf-8", errors="replace")
         text = re.sub(r"<!-- summary -->.*?<!-- /summary -->", "", text, flags=re.S)  # not evidence

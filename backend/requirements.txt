@@ -7,3 +7,5 @@ psutil
 pypdf
 faiss-cpu
 numpy
+mido
+lupa

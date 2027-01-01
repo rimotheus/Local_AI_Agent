@@ -7,9 +7,10 @@ PROMPT = ("Classify the message to an assistant. Reply with one word. "
           "PC: this computer is slow, crashing, memory, disk, ports, errors. "
           "JAPANESE: learning Japanese, kanji, vocabulary. "
           "RESEARCH: scrape a web page, or answer from saved documents or PDFs. "
+          "MUSIC: compose or write music, MIDI, chords. "
           "THINK: debugging code, design, multi-step work. "
           "FAST: other requests about files, tests, git or moving the avatar.")
-ROUTES = ("chat", "pc", "japanese", "research", "think", "fast")
+ROUTES = ("chat", "pc", "japanese", "research", "music", "think", "fast")
 
 # Keyword shortcuts. Edit these lists to suit how you type.
 CODING = re.compile(r"\b(code|script|function|class|file|repo|git|tests?|pytest|write|create|edit|"
@@ -26,6 +27,9 @@ PC = re.compile(
 
 def keyword_route(text: str) -> str | None:
     """Return a route only for clear cases; otherwise the model decides."""
+    if re.search(r"\b(compose|midi)\b|\b(write|make|create)\b.*\b(music|song|melody|intro|bridge)\b",
+                 text, re.I) and not re.search(r"\.(py|ts|js)\b|\b(code|script)\b", text, re.I):
+        return "music"
     if re.search(r"\b(scrape|crawl)\b|\b(my|the|saved) (pdfs?|documents|knowledge)\b|"
                  r"\bsave\b.*https?://|\bknowledge (folder|base)\b", text, re.I):
         return "research"

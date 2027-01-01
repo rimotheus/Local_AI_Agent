@@ -243,3 +243,4 @@ backend/knowledge_qa.db
 backend/knowledge.db
 backend/embeddings.db
 Modelfile.embed
+backend/reaper
