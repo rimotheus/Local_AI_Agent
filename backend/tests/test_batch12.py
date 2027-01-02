@@ -84,3 +84,29 @@ def test_layers_odd_time_split_chords_and_pattern(tmp_path, monkeypatch):
     assert {n for _, _, n in notes(midi.tracks[3])} == {39}
     with pytest.raises(Exception, match="no drum pattern"):
         music.compose("D minor", 100, "4/4", "a:4:i", drums="../../x")
+
+
+def test_hook_repeats_and_differs_from_verse():
+    plan = "verse:2:i VI; chorus:2:i VI; verse:2:i VI; chorus:2:i VI"
+    midi, _ = music.compose("A minor", 120, "4/4", plan, humanize=0)
+    bar = lambda n: [(a - n * 1920 * 2, b - n * 1920 * 2, p) for a, b, p in notes(midi.tracks[2])
+                     if n * 3840 <= a < (n + 1) * 3840]
+    assert bar(1) == bar(3) and bar(0) != bar(1)
+
+
+def test_reference_gives_rhythm_not_pitch(tmp_path, monkeypatch):
+    import mido
+    monkeypatch.setattr(config, "WORKSPACE", tmp_path)
+    folder = tmp_path / "music" / "references"
+    folder.mkdir(parents=True)
+    ref = mido.MidiFile()
+    track = mido.MidiTrack()
+    for _ in range(8):
+        track += [mido.Message("note_on", note=100, velocity=80),
+                  mido.Message("note_off", note=100, time=960)]
+    ref.tracks.append(track)
+    ref.save(folder / "slow.mid")
+    midi, _ = music.compose("A minor", 120, "4/4", "verse:2:i VI", humanize=0, reference="slow")
+    played = notes(midi.tracks[2])
+    assert [a % 1920 for a, _, _ in played] == [0, 960, 0, 960]
+    assert 100 not in {p for _, _, p in played}
